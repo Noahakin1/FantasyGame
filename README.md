@@ -1,6 +1,6 @@
 # TradeOrbit
 
-A local daily fantasy football game. Make seven trade decisions, earn up to 7,000 accuracy points, and fly from Earth toward the edge of the universe.
+A daily fantasy football game that runs locally or on Vercel with Supabase. Make seven trade decisions, earn up to 7,000 accuracy points, and fly from Earth toward the edge of the universe.
 
 ## Run locally
 
@@ -18,7 +18,27 @@ npm run build
 npm start
 ```
 
-Production mode runs on the same address and disables `/admin` and its API routes. A Node runtime with persistent writable disk is required; this app is not an edge/static-only deployment.
+Production mode runs on the same address and disables `/admin` and its API routes. The API uses the Node runtime. Local SQLite requires persistent writable disk; hosted deployments use PostgreSQL instead.
+
+## Deploy to Vercel with Supabase
+
+1. Create a Supabase project. Open **Connect → Transaction pooler** and copy its PostgreSQL connection string (normally port **6543**).
+2. Replace the password placeholder with your **database password**, not an API key. Percent-encode reserved characters in the password. If you forgot it, reset it in Supabase's database settings.
+3. In **Vercel → Project → Settings → Environment Variables**, add **`DATABASE_URL`** with that complete connection string. Enable **Production** and any Preview environments that should use the same database. Use a separate database/project for isolated previews if needed.
+4. Deploy the latest commit, or redeploy after changing the environment variable. Environment changes do not change an already running deployment.
+5. Open the site. The first API request creates the private **`tradeorbit`** schema, all tables and indexes, and the demo valuation snapshot automatically. No manual SQL setup or table creation is required.
+
+Example shape (use the actual host and project reference supplied by Supabase):
+
+```dotenv
+DATABASE_URL=postgresql://postgres.PROJECT_REF:ENCODED_PASSWORD@POOLER_HOST:6543/postgres
+```
+
+Do **not** prefix this variable with `NEXT_PUBLIC_`. The app connects exclusively from its server routes, so Supabase's publishable/anon and service-role API keys are not needed. Keep `tradeorbit` out of Supabase's exposed Data API schemas. It is private by default and does not use the public schema.
+
+The adapter uses TLS, a small connection pool, and `prepare: false` for compatibility with the transaction pooler. Serializable transactions and uniqueness constraints protect concurrent answers and daily attempts. The original SQLite backend remains the default when running locally without `DATABASE_URL`.
+
+Vercel cannot host a persistent local SQLite file. Setting `TRADEORBIT_DB` to `/tmp` would lose or split games across function instances, so the app deliberately requires `DATABASE_URL` on Vercel instead of using that workaround. A missing connection now returns a setup message instead of the `/var/task/data` filesystem error.
 
 ## Play
 
@@ -30,7 +50,7 @@ Production mode runs on the same address and disables `/admin` and its API route
 - Ranking supports drag-and-drop, up/down buttons, and keyboard dragging (Space, arrows, Space).
 - Sound starts muted. Sound and reduced-motion preferences persist in local storage. The system reduced-motion preference is honored on first use.
 
-Scores, deadlines, snapshots, daily missions, answers, community votes, and statistics live in SQLite. Local storage holds preferences, the latest session ID, and unfinished player selections. An HTTP-only, same-site cookie identifies the local profile. The server is authoritative for scoring, duplicate submissions, and deadlines.
+Scores, deadlines, snapshots, daily missions, answers, community votes, and statistics live in SQLite locally or PostgreSQL when `DATABASE_URL` is configured. Local storage holds preferences, the latest session ID, and unfinished player selections. An HTTP-only, same-site cookie identifies the browser profile. The server is authoritative for scoring, duplicate submissions, and deadlines.
 
 ## Data: explicitly a demonstration by default
 
@@ -70,7 +90,7 @@ Daily decision questions require at least a 12% calculator preference. Close man
 
 Distance is separate from accuracy: by default, each point produces 12 stylized **orbit km**. Milestones advance every 500 points through the requested 15 destinations. Neither distances nor travel times are scientifically scaled.
 
-Daily seeds use the **America/New_York** calendar date, format, and locked snapshot ID. SQLite stores one daily challenge per date/format and one official attempt per profile/challenge. Scoring parameters are locked with the challenge. Updating the active snapshot/settings affects future challenges only. Midnight calculations account for daylight saving transitions. Weekly rankings begin Monday in New York and sum real completed daily scores.
+Daily seeds use the **America/New_York** calendar date, format, and locked snapshot ID. Both databases enforce one daily challenge per date/format and one official attempt per profile/challenge. Scoring parameters are locked with the challenge. Updating the active snapshot/settings affects future challenges only. Midnight calculations account for daylight saving transitions. Weekly rankings begin Monday in New York and sum real completed daily scores.
 
 Community consensus is experimental and available through custom practice scenarios. It uses calculator scoring until at least five distinct real local profiles establish a non-tied preference. Once sufficient votes exist, a new flight locks that sample for scoring; later votes do not change its benchmark. Votes are deduplicated by local profile and scenario. No sample is synthesized.
 
@@ -88,7 +108,7 @@ npm test
 npm run build
 ```
 
-The automated engine/persistence tests cover the scoring curve, deterministic and achievable generation across a month in every format, duplicate-player prevention, CSV/JSON validation, metadata joins, fuzzy search, daylight saving boundaries, locked snapshots, official-attempt uniqueness, server deadlines, duplicate submissions, and separation of practice statistics.
+The automated engine/persistence tests cover the scoring curve, deterministic and achievable generation across a month in every format, duplicate-player prevention, CSV/JSON validation, metadata joins, fuzzy search, daylight saving boundaries, locked snapshots, official-attempt uniqueness, server deadlines, duplicate submissions, and separation of practice statistics. PostgreSQL integration tests run against the real PostgreSQL engine provided by PGlite, exercise complete flights and statistics updates, and require no cloud credentials. They do not test the Supabase network/password configuration itself.
 
 With the dev server running, browser tests are available:
 
@@ -104,7 +124,8 @@ Browser coverage includes an entire seven-question daily flight, draft/refresh r
 ```text
 src/lib/types.ts        Shared domain contracts
 src/lib/providers.ts    Provider interface, imports, metadata adapters
-src/lib/database.ts     SQLite schema, snapshots, settings, transactions
+src/lib/database.ts     Schema initialization, snapshots, settings, transactions
+src/lib/storage.ts      Local SQLite / hosted PostgreSQL adapters
 src/lib/generator.ts    Seeded generation and question validation
 src/lib/scoring.ts      Pure scoring and answer validation
 src/lib/service.ts      Sessions, deadlines, daily locks, stats, leaderboards
@@ -114,7 +135,7 @@ src/components/questions.tsx  Reusable question types
 src/app/api/[...path]/route.ts Local HTTP application boundary
 ```
 
-The schema has players, valuation snapshots, challenges, questions, local users, sessions, answers, player statistics, votes, leaderboard entries, settings, and custom scenarios. JSON payloads preserve immutable challenge/snapshot contracts; key relationships and uniqueness are enforced relationally. A PostgreSQL/Supabase migration can replace the storage and service queries while preserving provider, generation, scoring, and frontend contracts. Authentication can replace the cookie-based local identity at the API boundary.
+The schema has players, valuation snapshots, challenges, questions, local users, sessions, answers, player statistics, votes, leaderboard entries, settings, and custom scenarios. JSON payloads preserve immutable challenge/snapshot contracts; key relationships and uniqueness are enforced relationally. Both storage adapters preserve the same provider, generation, scoring, and frontend contracts. Authentication can replace the cookie-based identity at the API boundary. Existing local SQLite game history is not automatically transferred to a new Supabase database.
 
 ## Known limits
 
@@ -124,4 +145,4 @@ The schema has players, valuation snapshots, challenges, questions, local users,
 - The 120 demonstration players are the complete searchable eligible demo database, not every current NFL player. Larger permitted imports expand the search universe.
 - Daily challenges are generated lazily on first launch or admin generation. The next date uses the active snapshot at generation time. An unfinished previous-day flight remains recoverable by its URL; each new date has its own official flight.
 - Sound uses synthesized browser audio. All space illustrations are original procedural SVG/CSS/Canvas; no proprietary game artwork is included.
-- Native `node:sqlite` may print an experimental-feature notice on some supported Node releases. SQLite and synchronous transactions are appropriate for this single-machine version; multiplayer needs production identity, rate limiting, migrations, and a hosted database.
+- Native `node:sqlite` may print an experimental-feature notice on some supported Node releases. Supabase deployments use the hosted PostgreSQL adapter. Production authentication and rate limiting remain future work; browser profiles are anonymous, not verified accounts.
